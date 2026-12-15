@@ -1,0 +1,13 @@
+# Secrets and local data
+.env
+.env.*
+!.env.example
+*.db
+*.sqlite3
+__pycache__/
+.pytest_cache/
+.venv/
+data/uploads/
+data/processed/
+# Keep the sample PDF local unless you have rights to redistribute it.
+data/samples/*.pdf

@@ -1,0 +1,42 @@
+application:
+  name: "Generic MCQ Examination Platform"
+  environment: "development"
+  host: "127.0.0.1"
+  port: 8000
+
+storage:
+  database_url: "sqlite:///./data/gmep.db"
+  upload_dir: "./data/uploads"
+  max_upload_size_mb: 50
+  max_pdf_pages: 300
+
+examination:
+  max_attempts: 10
+  default_duration_seconds: null  # Set per exam; publication is blocked if missing.
+  allow_resume: true
+  one_active_attempt_per_exam: true
+  consume_attempt_on_start: true
+  auto_submit_on_timeout: true
+
+parsing:
+  use_ocr_fallback: true
+  ocr_languages: "eng"
+  low_text_char_threshold: 30
+  require_human_review_before_publish: true
+  parser_version: "0.1.0"
+
+scoring:
+  multi_select_policy: "exact_match"
+  matrix_policy: "all_rows_correct"
+  negative_marking: false
+
+neo4j:
+  enabled: true
+  uri: "${NEO4J_URI}"
+  username: "${NEO4J_USERNAME}"
+  password: "${NEO4J_PASSWORD}"
+  database: "${NEO4J_DATABASE}"
+
+observability:
+  json_logging: true
+  request_id_header: "X-Request-ID"
