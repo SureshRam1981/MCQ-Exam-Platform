@@ -2,12 +2,13 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
+from app.api.deps import require_admin
 from app.core.errors import ApiError
 from app.db.session import get_db
 from app.models.entities import ExamRevision
 from app.services import drafts
 
-router = APIRouter(tags=["drafts"])
+router = APIRouter(tags=["drafts"], dependencies=[Depends(require_admin)])
 
 
 class OptionIn(BaseModel):

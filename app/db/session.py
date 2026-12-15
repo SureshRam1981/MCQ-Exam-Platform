@@ -8,22 +8,32 @@ from app.core.config import get_settings
 
 
 def build_engine(database_url: str) -> Engine:
-    if database_url.startswith("sqlite:///"):
-        raw_path = database_url.removeprefix("sqlite:///")
-        if raw_path != ":memory:":
-            Path(raw_path).parent.mkdir(parents=True, exist_ok=True)
-
-    connect_args = {"check_same_thread": False} if database_url.startswith("sqlite") else {}
-    engine = create_engine(database_url, connect_args=connect_args, future=True)
-
+    settings = get_settings()
     if database_url.startswith("sqlite"):
+        raw_path = database_url.removeprefix("sqlite:///")
+        if raw_path and raw_path != ":memory:":
+            Path(raw_path).parent.mkdir(parents=True, exist_ok=True)
+        engine = create_engine(database_url, connect_args={"check_same_thread": False})
+
         @event.listens_for(engine, "connect")
-        def enable_sqlite_foreign_keys(dbapi_connection, _connection_record):
+        def _sqlite_pragmas(dbapi_connection, _record):
             cursor = dbapi_connection.cursor()
             cursor.execute("PRAGMA foreign_keys=ON")
+            cursor.execute("PRAGMA busy_timeout=5000")
             cursor.close()
 
-    return engine
+        return engine
+
+    # Server database: every instance gets its own bounded pool. Timestamps are stored as UTC.
+    options = f"-c timezone=UTC -c statement_timeout={settings.db_statement_timeout_ms}"
+    return create_engine(
+        database_url,
+        pool_size=settings.db_pool_size,
+        max_overflow=settings.db_max_overflow,
+        pool_recycle=settings.db_pool_recycle_seconds,
+        pool_pre_ping=True,
+        connect_args={"options": options} if database_url.startswith("postgresql") else {},
+    )
 
 
 engine = build_engine(get_settings().database_url)

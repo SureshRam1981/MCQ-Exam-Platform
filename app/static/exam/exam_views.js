@@ -22,7 +22,7 @@ async function examsView() {
         ? `<button class="primary" data-start="${e.exam_id}">Resume attempt</button>`
         : e.attempts_remaining > 0 ? `<button class="primary" data-start="${e.exam_id}">Start exam</button>`
           : `<span class="badge bad">No attempts left</span>`}</div></div>`).join("")
-      : `<div class="card muted">No published exams yet. <a href="#/">Import and publish one</a>.</div>`}
+      : `<div class="card muted">No exams are available yet. Please check back later.</div>`}
     <div class="card"><h2>Attempt history</h2>${hist.length ? `<table><thead><tr><th>Exam</th><th>Attempt</th>
       <th>Started</th><th>Status</th><th>Score</th><th></th></tr></thead><tbody>${hist.map((h) => `<tr>
       <td>${esc(h.title)}</td><td>#${h.attempt_number}</td><td>${esc(fmtDate(h.started_at))}</td>
@@ -218,7 +218,7 @@ async function resultView(id) {
   const draw = () => {
     const shown = r.review.filter((q) => filter === "all" || (filter === "wrong" && q.answered && !q.is_correct) ||
       (filter === "unanswered" && !q.answered) || (filter === "right" && q.is_correct));
-    view.innerHTML = `<p><a href="#/exams">← Exams &amp; history</a></p>
+    view.innerHTML = `<p><a href="#/">← Exams &amp; history</a></p>
       <h1>${esc(r.title)} — attempt #${r.attempt_number}</h1>
       ${r.auto_submitted ? '<div class="card warns">Time expired; the exam was submitted automatically with the answers saved so far.</div>' : ""}
       <div class="row">${[["Score", r.score_percent + "%", r.score_percent >= 70 ? "ok" : "warn"], ["Correct", r.correct_count, "ok"],

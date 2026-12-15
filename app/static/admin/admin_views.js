@@ -1,37 +1,11 @@
 "use strict";
-const API = "/api/v1";
-const $ = (s, el = document) => el.querySelector(s);
-const view = $("#view"), editor = $("#editor");
-
-const esc = (v) => String(v ?? "").replace(/[&<>"']/g,
-  (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-
-function toast(msg, isErr = false) {
-  const t = $("#toast");
-  t.textContent = msg; t.className = "show" + (isErr ? " err" : "");
-  clearTimeout(toast.h); toast.h = setTimeout(() => (t.className = ""), 4500);
-}
-
-async function api(path, opts = {}) {
-  const res = await fetch(API + path, opts);
-  let body = null;
-  try { body = await res.json(); } catch { /* empty */ }
-  if (!res.ok) {
-    const err = body?.error || {};
-    const msg = err.message || (body?.detail ? "Invalid input: " + JSON.stringify(body.detail) : res.statusText);
-    const e = new Error(msg); e.status = res.status; e.code = err.code; e.details = err.details;
-    throw e;
-  }
-  return body;
-}
-const json = (method, data) => ({ method, headers: { "Content-Type": "application/json" },
-  body: JSON.stringify(data) });
-
+/* Admin portal views: upload, review, publish, users. */
 const INFO_CODES = ["NO_EXPLANATION", "OCR_USED", "RENUMBERED"];
 const isWarn = (w) => !INFO_CODES.includes(w.code);
 
 const statusBadge = (s) => {
-  const cls = { PARSED: "ok", PUBLISHED: "ok", DRAFT: "blue", SUPERSEDED: "", FAILED: "bad" }[s] ?? "";
+  const cls = { PARSED: "ok", PUBLISHED: "ok", DRAFT: "blue", SUPERSEDED: "", FAILED: "bad",
+    RECEIVED: "warn", PROCESSING: "warn" }[s] ?? "";
   return `<span class="badge ${cls}">${esc(s)}</span>`;
 };
 
@@ -61,14 +35,12 @@ async function home() {
 
 async function upload(f) {
   const st = $("#upstat");
-  st.textContent = `Uploading and parsing ${f.name}… (large PDFs can take a few seconds)`;
+  st.textContent = `Uploading ${f.name}…`;
   const fd = new FormData(); fd.append("file", f);
   try {
     const r = await api("/imports", { method: "POST", body: fd });
-    toast("Imported. Opening review…");
-    const list = await api("/imports");
-    const me = list.find((i) => i.import_id === r.import_id);
-    location.hash = me?.revisions.length ? `#/rev/${me.revisions[0].revision_id}` : "#/";
+    st.textContent = `Uploaded. Parsing in the background…`;
+    await waitForParse(r.import_id, st);
   } catch (e) {
     st.textContent = "";
     if (e.code === "DUPLICATE_UPLOAD") toast("That PDF was already imported — see the list below.", true);
@@ -76,8 +48,30 @@ async function upload(f) {
   }
 }
 
+/* Parsing runs in a worker process; poll until it finishes (or give up and let the list refresh). */
+async function waitForParse(importId, st) {
+  for (let i = 0; i < 240; i++) {
+    const info = await api(`/imports/${importId}`);
+    if (info.status === "PARSED") {
+      toast("Parsed. Opening review…");
+      const list = await api("/imports");
+      const me = list.find((x) => x.import_id === importId);
+      location.hash = me?.revisions.length ? `#/rev/${me.revisions[0].revision_id}` : "#/";
+      return;
+    }
+    if (info.status === "FAILED") { st.textContent = ""; toast("Parsing failed. See the import list.", true);
+      await renderList(); return; }
+    await new Promise((r) => setTimeout(r, 1500));
+    if (!document.body.contains(st)) return;  // user navigated away
+  }
+  st.textContent = "Still processing; it will appear in the list below when ready.";
+}
+
 async function renderList() {
   const list = await api("/imports");
+  clearTimeout(renderList.t);
+  if (list.some((i) => ["RECEIVED", "PROCESSING"].includes(i.status)))
+    renderList.t = setTimeout(() => { if ($("#list")) renderList().catch(() => {}); }, 3000);
   if (!list.length) { $("#list").innerHTML = `<p class="muted">Nothing imported yet.</p>`; return; }
   $("#list").innerHTML = `<table><thead><tr><th>File</th><th>Pages</th><th>Parse</th><th>Revisions</th></tr></thead><tbody>
     ${list.map((i) => `<tr><td><strong>${esc(i.filename)}</strong><div class="muted">${esc(new Date(i.created_at + "Z").toLocaleString())}</div></td>
@@ -107,7 +101,7 @@ async function renderList() {
     if (!confirm(hasPub ? "A published exam exists and will be kept. Create a new draft by parsing the PDF again?"
       : "Discard this draft (including your edits) and parse the PDF again?")) return;
     b.disabled = true; b.textContent = "Parsing…";
-    try { await api(`/imports/${b.dataset.reparse}/reparse`, { method: "POST" }); toast("Re-parsed."); await renderList(); }
+    try { await api(`/imports/${b.dataset.reparse}/reparse`, { method: "POST" }); toast("Re-parse queued."); await renderList(); }
     catch (e) { toast(e.message, true); b.disabled = false; b.textContent = "Re-parse"; }
   }));
 }
@@ -152,7 +146,7 @@ function renderReview() {
     <div class="row spread"><div><h1>Review &amp; publish</h1>
       <span class="muted">${qs.length} questions · ${inc} included · </span>${statusBadge(d.status)}
       ${d.publishable ? '<span class="badge ok">Ready to publish</span>' : '<span class="badge warn">Not ready</span>'}</div>
-      ${d.status === "PUBLISHED" ? `<div class="row"><a class="btn primary" href="#/exams">Take this exam →</a><button id="newrev">Create new revision to edit</button></div>` : ""}</div>
+      ${d.status === "PUBLISHED" ? `<div class="row"><a class="btn primary" href="/exam/" target="_blank" rel="noopener">Open exam portal →</a><button id="newrev">Create new revision to edit</button></div>` : ""}</div>
     ${d.revision_problems.length ? `<div class="card errs">${d.revision_problems.map(esc).join("<br>")}</div>` : ""}
     ${isDraft ? publishCard(d) : `<div class="card muted">This revision is ${esc(d.status.toLowerCase())} and read-only.</div>`}
     <div class="card"><div class="filters">${filters.map(([k, l]) =>
@@ -306,19 +300,37 @@ function openEditor(id) {
   editor.showModal();
 }
 
-/* ---------------- Router ---------------- */
-async function route() {
-  const h = location.hash || "#/";
-  if (window.cleanup) { window.cleanup(); window.cleanup = null; }
-  const m = h.match(/^#\/rev\/(.+)$/), at = h.match(/^#\/attempt\/(.+)$/), rs = h.match(/^#\/result\/(.+)$/);
-  try {
-    if (m) await reviewView(m[1]);
-    else if (at) await attemptView(at[1]);
-    else if (rs) await resultView(rs[1]);
-    else if (h.startsWith("#/exams")) await examsView();
-    else await home();
-  }
-  catch (e) { view.innerHTML = `<div class="card errs">${esc(e.message)}</div>`; }
+
+/* ---------------- Users ---------------- */
+async function usersView() {
+  view.innerHTML = "Loading…";
+  const users = await api("/admin/users");
+  view.innerHTML = `<h1>Users</h1><p class="muted">Candidates sign in at <code>/exam/</code>; administrators use this portal.</p>
+    <div class="card"><h2>Add a user</h2><div class="row">
+      <input type="text" id="u-email" placeholder="email"><input type="text" id="u-name" placeholder="display name">
+      <input type="password" id="u-pass" placeholder="initial password (10+ chars)" style="font:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:6px">
+      <select id="u-role"><option>CANDIDATE</option><option>ADMIN</option></select>
+      <button class="primary" id="u-add">Create</button></div><p class="errs" id="u-err"></p></div>
+    <div class="card"><table><thead><tr><th>Email</th><th>Name</th><th>Role</th><th>Status</th><th>Last sign-in</th><th></th></tr></thead><tbody>
+    ${users.map((u) => `<tr><td>${esc(u.email)}</td><td>${esc(u.display_name)}</td><td>${esc(u.role)}</td>
+      <td>${u.is_active ? '<span class="badge ok">Active</span>' : '<span class="badge bad">Disabled</span>'}</td>
+      <td>${u.last_login_at ? esc(new Date(u.last_login_at).toLocaleString()) : "–"}</td>
+      <td><button data-toggle="${u.id}" data-active="${u.is_active}">${u.is_active ? "Disable" : "Enable"}</button>
+        <button data-reset="${u.id}">Reset password</button></td></tr>`).join("")}</tbody></table></div>`;
+  $("#u-add").onclick = async () => {
+    try {
+      await api("/admin/users", json("POST", { email: $("#u-email").value, display_name: $("#u-name").value,
+        password: $("#u-pass").value, role: $("#u-role").value }));
+      toast("User created."); await usersView();
+    } catch (e) { $("#u-err").textContent = e.message; }
+  };
+  view.querySelectorAll("[data-toggle]").forEach((b) => (b.onclick = async () => {
+    try { await api(`/admin/users/${b.dataset.toggle}`, json("PATCH", { is_active: b.dataset.active !== "true" }));
+      await usersView(); } catch (e) { toast(e.message, true); }
+  }));
+  view.querySelectorAll("[data-reset]").forEach((b) => (b.onclick = async () => {
+    const pw = prompt("New password for this user (10+ characters):"); if (!pw) return;
+    try { await api(`/admin/users/${b.dataset.reset}`, json("PATCH", { password: pw })); toast("Password reset."); }
+    catch (e) { toast(e.message, true); }
+  }));
 }
-window.addEventListener("hashchange", route);
-route();

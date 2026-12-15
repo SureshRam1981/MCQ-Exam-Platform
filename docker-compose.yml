@@ -1,0 +1,55 @@
+# Production-shaped stack: PostgreSQL + one-shot migration + N web instances + workers + nginx.
+#   cp .env.production.example .env.production   (edit secrets)
+#   docker compose --env-file .env.production up -d --build --scale web=3 --scale worker=2
+x-app: &app
+  build: .
+  env_file: .env.production
+  environment:
+    GMEP_DATABASE_URL: postgresql+psycopg://gmep:${POSTGRES_PASSWORD}@db:5432/gmep
+  volumes:
+    - uploads:/data/uploads        # shared by every web and worker container
+  restart: unless-stopped
+
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: gmep
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: gmep
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U gmep -d gmep"]
+      interval: 5s
+      retries: 10
+    restart: unless-stopped
+
+  migrate:
+    <<: *app
+    command: ["alembic", "upgrade", "head"]
+    restart: "no"
+    depends_on: { db: { condition: service_healthy } }
+
+  web:
+    <<: *app
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    expose: ["8000"]
+
+  worker:
+    <<: *app
+    command: ["python", "-m", "app.worker"]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    healthcheck: { disable: true }
+
+  lb:
+    image: nginx:1.27-alpine
+    volumes: ["./deploy/nginx.conf:/etc/nginx/conf.d/default.conf:ro"]
+    ports: ["8080:80"]
+    depends_on: [web]
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  uploads:

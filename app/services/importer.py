@@ -1,11 +1,11 @@
 """PDF import orchestration (GMEP-006/007/009): store, hash, extract, parse, persist draft."""
 import hashlib
 import json
-import shutil
 from pathlib import Path
 from uuid import uuid4
 
 from sqlalchemy import delete, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings
@@ -24,6 +24,7 @@ from app.models.entities import (
     SourceDocument,
     utc_now,
 )
+from app.services import storage
 from app.services.hotspot import ocr_available, resolve_matrix
 from app.services.parser import ParseWarning, numbering_report, parse_pages
 from app.services.pdf_extract import PdfError, extract_pages, open_pdf, render_clip
@@ -52,18 +53,23 @@ def receive_pdf(db: Session, settings: Settings, filename: str, data: bytes) -> 
         raise ApiError(413, "TOO_MANY_PAGES",
                        f"PDF has {page_count} pages; limit is {settings.max_pdf_pages}.")
 
-    upload_dir = Path(settings.upload_dir)
-    upload_dir.mkdir(parents=True, exist_ok=True)
-    stored = upload_dir / f"{uuid4().hex}.pdf"
-    stored.write_bytes(data)
+    key = f"{uuid4().hex}.pdf"
+    storage.write(settings, key, data)
 
     src = SourceDocument(
         original_filename=Path(filename or "upload.pdf").name[:255],
-        stored_path=str(stored), sha256=digest, file_size_bytes=len(data),
+        stored_path=key, sha256=digest, file_size_bytes=len(data),
         page_count=page_count, status="RECEIVED",
     )
     db.add(src)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError as exc:  # same PDF uploaded concurrently on another instance
+        db.rollback()
+        storage.delete_file(settings, key)
+        existing = db.scalar(select(SourceDocument).where(SourceDocument.sha256 == digest))
+        raise ApiError(409, "DUPLICATE_UPLOAD", "This PDF has already been imported.",
+                       {"import_id": existing.id if existing else None}) from exc
     return src
 
 
@@ -76,16 +82,18 @@ def _renumber_if_needed(drafts, report: dict) -> None:
                 "RENUMBERED", f"Source numbering repeats; shown as #{i} (source said {d.source_number})."))
 
 
-def reparse_import(db: Session, settings: Settings, src: SourceDocument) -> ParserRun:
-    """Discard all-draft revisions for this PDF and parse it again (e.g. after parser upgrades)."""
+def reparse_import(db: Session, settings: Settings, src: SourceDocument) -> None:
+    """Discard all-draft revisions for this PDF and queue a fresh parse (e.g. after upgrades)."""
+    if src.status == "PROCESSING":
+        raise ApiError(409, "IMPORT_BUSY", "This import is being processed right now.")
     # Published/superseded revisions are immutable and kept; only drafts are discarded. A fresh
     # draft is then created, as a separate exam if published ones exist.
     revs = list(db.scalars(select(ExamRevision).where(
         ExamRevision.source_document_id == src.id, ExamRevision.status == "DRAFT")))
     for rev in revs:
         _purge_revision(db, rev)
+    src.status = "RECEIVED"
     db.commit()
-    return process_import(db, settings, src)
 
 
 def _purge_revision(db: Session, rev: ExamRevision) -> None:
@@ -131,25 +139,26 @@ def delete_import(db: Session, settings: Settings, src: SourceDocument,
     for rev in revs:
         _purge_revision(db, rev)
     db.execute(delete(ParserRun).where(ParserRun.source_document_id == src.id))
-    stored = Path(src.stored_path)
-    asset_dir = Path(settings.upload_dir) / "assets" / src.id
+    stored_key = src.stored_path
     summary = {"import_id": src.id, "revisions_removed": len(revs),
                "attempts_removed": len(attempt_ids)}
     db.delete(src)
     db.commit()
     # Files go last so a failed DB delete never leaves rows pointing at missing files.
-    stored.unlink(missing_ok=True)
-    shutil.rmtree(asset_dir, ignore_errors=True)
+    storage.delete_file(settings, stored_key)
+    storage.delete_tree(settings, f"assets/{src.id}")
     return summary
 
 
 def process_import(db: Session, settings: Settings, src: SourceDocument) -> ParserRun:
+    src.status = "PROCESSING"
     run = ParserRun(source_document_id=src.id, parser_version=settings.parser_version,
                     started_at=utc_now(), status="RUNNING")
     db.add(run)
     db.flush()
+    pdf_path = str(storage.resolve(settings, src.stored_path))
     try:
-        pages = extract_pages(src.stored_path, settings.low_text_char_threshold)
+        pages = extract_pages(pdf_path, settings.low_text_char_threshold)
         drafts = parse_pages(pages)
     except PdfError as exc:
         run.status, run.completed_at = "FAILED", utc_now()
@@ -184,14 +193,12 @@ def process_import(db: Session, settings: Settings, src: SourceDocument) -> Pars
         warnings.append({"code": "NO_QUESTIONS", "message":
                          "No questions were recognised. Expected lines like 'Question 1:'."})
 
-    asset_root = Path(settings.upload_dir) / "assets" / src.id
     for d in drafts:
         asset_paths, pngs = [], []
         for k, (page_no, bbox) in enumerate(d.images):
-            png = render_clip(src.stored_path, page_no, bbox)
+            png = render_clip(pdf_path, page_no, bbox)
             rel = f"assets/{src.id}/q{d.number}_{k}.png"
-            asset_root.mkdir(parents=True, exist_ok=True)
-            (Path(settings.upload_dir) / rel).write_bytes(png)
+            storage.write(settings, rel, png)
             asset_paths.append(rel)
             pngs.append(png)
         if d.question_type == "MATRIX":

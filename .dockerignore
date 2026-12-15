@@ -1,0 +1,11 @@
+.venv
+.git
+.env
+data
+tests
+_bmad
+_bmad-output
+*.egg-info
+__pycache__
+.pytest_cache
+.ruff_cache

@@ -17,7 +17,7 @@ button, .btn { font:inherit; padding:7px 14px; border-radius:7px; border:1px sol
 button.primary { background:var(--brand); border-color:var(--brand); color:#fff; }
 button.danger { color:var(--bad); }
 button:disabled { opacity:.5; cursor:not-allowed; }
-input[type=text], input[type=number], textarea, select { font:inherit; padding:6px 8px; border:1px solid var(--line);
+input[type=text], input[type=password], input[type=number], textarea, select { font:inherit; padding:6px 8px; border:1px solid var(--line);
   border-radius:6px; width:100%; background:#fff; }
 textarea { min-height:80px; resize:vertical; }
 label { display:block; font-weight:600; font-size:13px; margin:10px 0 4px; }
@@ -52,3 +52,5 @@ dialog::backdrop { background:rgba(20,25,40,.45); }
   align-items:center; gap:6px; }
 .dropt.filled { border-style:solid; border-color:var(--brand); background:#f0f4ff; } .dropt.over { background:#e3eaff; border-color:var(--brand); }
 @media (max-width:760px) { .mrow2 { grid-template-columns:1fr; } }
+
+footer.copy { text-align:center; color:var(--muted); font-size:12px; padding:24px 16px; }

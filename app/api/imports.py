@@ -5,6 +5,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.api.deps import require_admin
 from app.core.config import get_settings
 from app.core.errors import ApiError
 from app.db.session import get_db
@@ -13,10 +14,10 @@ from app.models.entities import (
     ParserRun,
     SourceDocument,
 )
-from app.services import drafts
-from app.services.importer import delete_import, process_import, receive_pdf, reparse_import
+from app.services import drafts, jobs
+from app.services.importer import delete_import, receive_pdf, reparse_import
 
-router = APIRouter(tags=["imports"])
+router = APIRouter(tags=["imports"], dependencies=[Depends(require_admin)])
 
 
 def _get_import(db: Session, import_id: str) -> tuple[SourceDocument, ParserRun | None]:
@@ -36,16 +37,24 @@ async def create_import(file: UploadFile, db: Session = Depends(get_db)):
     limit = settings.max_upload_size_mb * 1024 * 1024
     data = await file.read(limit + 1)  # bounded read; receive_pdf rejects oversize
     src = receive_pdf(db, settings, file.filename or "upload.pdf", data)
-    run = process_import(db, settings, src)
-    return JSONResponse(status_code=202, content={"import_id": src.id, "status": src.status,
-                                                   "parser_status": run.status})
+    jobs.dispatch(db, settings, "process_import", {"source_document_id": src.id})
+    db.refresh(src)
+    run = _get_import(db, src.id)[1]
+    return JSONResponse(status_code=202, content={
+        "import_id": src.id, "status": src.status,
+        "parser_status": run.status if run else "QUEUED"})
 
 
 @router.post("/imports/{import_id}/reparse")
 def reparse(import_id: str, db: Session = Depends(get_db)):
     src, _ = _get_import(db, import_id)
-    run = reparse_import(db, get_settings(), src)
-    return {"import_id": src.id, "status": src.status, "parser_status": run.status}
+    settings = get_settings()
+    reparse_import(db, settings, src)
+    jobs.dispatch(db, settings, "process_import", {"source_document_id": src.id})
+    db.refresh(src)
+    run = _get_import(db, src.id)[1]
+    return {"import_id": src.id, "status": src.status,
+            "parser_status": run.status if run else "QUEUED"}
 
 
 @router.delete("/imports/{import_id}")

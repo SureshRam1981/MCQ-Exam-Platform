@@ -2,6 +2,7 @@
 .env
 .env.*
 !.env.example
+!.env.production.example
 *.db
 *.sqlite3
 __pycache__/
@@ -11,3 +12,4 @@ data/uploads/
 data/processed/
 # Keep the sample PDF local unless you have rights to redistribute it.
 data/samples/*.pdf
+.env.production

@@ -1,7 +1,10 @@
 [project]
 name = "gmep"
-version = "0.1.0"
+version = "0.2.0"
 description = "Generic MCQ Examination Platform"
+readme = "README.md"
+license = { file = "LICENSE" }
+authors = [{ name = "Superimpose Technology Private Limited" }]
 requires-python = ">=3.14,<3.15"
 dependencies = [
   "fastapi>=0.115,<1.0",
@@ -11,6 +14,7 @@ dependencies = [
   "pydantic-settings>=2.4,<3.0",
   "pymupdf>=1.24",
   "python-multipart>=0.0.9",
+  "psycopg[binary]>=3.2",
 ]
 
 [project.optional-dependencies]

@@ -3,9 +3,9 @@ from logging.config import fileConfig
 from alembic import context
 from sqlalchemy import engine_from_config, pool
 
+from app import models  # noqa: F401 — registers model metadata
 from app.core.config import get_settings
 from app.db.base import Base
-from app import models  # noqa: F401 — registers model metadata
 
 config = context.config
 if config.config_file_name is not None:
@@ -32,7 +32,6 @@ def run_migrations_online() -> None:
         config.get_section(config.config_ini_section, {}),
         prefix="sqlalchemy.",
         poolclass=pool.NullPool,
-        connect_args={"check_same_thread": False},
     )
     with connectable.connect() as connection:
         if connection.dialect.name == "sqlite":

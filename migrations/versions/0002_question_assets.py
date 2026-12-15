@@ -1,6 +1,6 @@
 """Add questions.assets_json for images attached to a question."""
-from alembic import op
 import sqlalchemy as sa
+from alembic import op
 
 revision = "0002_question_assets"
 down_revision = "0001_initial"

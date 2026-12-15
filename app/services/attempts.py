@@ -38,17 +38,15 @@ def iso(dt: datetime | None) -> str | None:
     return aware(dt).isoformat().replace("+00:00", "Z") if dt else None
 
 
-def local_user(db: Session) -> UserProfile:
-    user = db.scalar(select(UserProfile).order_by(UserProfile.created_at))
-    if not user:
-        user = UserProfile()
-        db.add(user)
-        db.commit()
-    return user
+def get_attempt(db: Session, attempt_id: str, user: UserProfile, lock: bool = False) -> Attempt:
+    """Fetch an attempt owned by `user`. Someone else's attempt looks like a missing one.
 
-
-def get_attempt(db: Session, attempt_id: str) -> Attempt:
-    a = db.get(Attempt, attempt_id)
+    `lock=True` takes a row lock so concurrent saves/submits on different instances serialise.
+    """
+    q = select(Attempt).where(Attempt.id == attempt_id, Attempt.user_profile_id == user.id)
+    if lock:
+        q = q.with_for_update()
+    a = db.scalar(q)
     if not a:
         raise ApiError(404, "ATTEMPT_NOT_FOUND", "Unknown attempt.")
     return a
@@ -85,8 +83,7 @@ def _included(db: Session, rev_id: str) -> list[Question]:
         .order_by(Question.question_number)))
 
 
-def catalogue(db: Session) -> list[dict]:
-    user = local_user(db)
+def catalogue(db: Session, user: UserProfile) -> list[dict]:
     out = []
     for rev in db.scalars(select(ExamRevision).where(ExamRevision.status == "PUBLISHED")
                           .order_by(ExamRevision.published_at.desc())):
@@ -106,10 +103,13 @@ def catalogue(db: Session) -> list[dict]:
     return out
 
 
-def start_or_resume(db: Session, exam_id: str) -> tuple[Attempt, bool]:
-    """Return (attempt, created). Resumes an active attempt instead of starting a second one."""
+def start_or_resume(db: Session, exam_id: str, user: UserProfile) -> tuple[Attempt, bool]:
+    """Return (attempt, created). Resumes an active attempt instead of starting a second one.
+
+    The partial unique index uq_attempts_one_active is the real guard: if two requests race,
+    the loser's INSERT fails and it resumes the winner's attempt.
+    """
     rev = published_revision(db, exam_id)
-    user = local_user(db)
     attempts = list(db.scalars(select(Attempt).where(
         Attempt.exam_id == exam_id, Attempt.user_profile_id == user.id)))
     for a in attempts:
@@ -129,7 +129,16 @@ def start_or_resume(db: Session, exam_id: str) -> tuple[Attempt, bool]:
                 attempt_number=number, status=IN_PROGRESS, started_at=now,
                 deadline_at=now + timedelta(seconds=rev.duration_seconds))
     db.add(a)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        running = db.scalar(select(Attempt).where(
+            Attempt.exam_id == exam_id, Attempt.user_profile_id == user.id,
+            Attempt.status == IN_PROGRESS))
+        if running:
+            return running, False
+        raise ApiError(409, "ATTEMPT_CONFLICT", "Could not start the attempt; please retry.")
     return a, True
 
 
@@ -216,7 +225,7 @@ def save_response(db: Session, a: Attempt, question_id: str, selected: list[str]
     else:
         db.add(Response(attempt_id=a.id, question_id=q.id, response_json=json.dumps(payload),
                         is_answered=answered))
-    db.commit()
+    db.commit()  # attempt row is locked by the caller, so no concurrent insert for this attempt
     return {"saved": True, "question_id": q.id, "answered": answered,
             "remaining_seconds": remaining_seconds(a)}
 
@@ -314,8 +323,7 @@ def result_view(db: Session, a: Attempt) -> dict:
     }
 
 
-def history(db: Session, exam_id: str | None = None) -> list[dict]:
-    user = local_user(db)
+def history(db: Session, user: UserProfile, exam_id: str | None = None) -> list[dict]:
     q = select(Attempt).where(Attempt.user_profile_id == user.id)
     if exam_id:
         q = q.where(Attempt.exam_id == exam_id)
@@ -332,3 +340,23 @@ def history(db: Session, exam_id: str | None = None) -> list[dict]:
             "total_questions": res.total_questions if res else None,
         })
     return out
+
+
+def sweep_expired(db: Session, limit: int = 200) -> int:
+    """Close attempts whose deadline passed but whose owner never came back.
+
+    Idempotent and safe to run on several workers at once: rows are claimed with SKIP LOCKED
+    (ignored by SQLite) and finalize() is guarded by the unique Result row.
+    """
+    ids = list(db.scalars(select(Attempt.id).where(
+        Attempt.status == IN_PROGRESS, Attempt.deadline_at < utc_now())
+        .order_by(Attempt.deadline_at).limit(limit).with_for_update(skip_locked=True)))
+    closed = 0
+    for attempt_id in ids:
+        a = db.scalar(select(Attempt).where(Attempt.id == attempt_id).with_for_update())
+        if a and a.status == IN_PROGRESS:
+            finalize(db, a, expired=True)
+            closed += 1
+        else:
+            db.rollback()
+    return closed

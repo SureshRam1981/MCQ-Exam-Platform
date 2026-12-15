@@ -10,6 +10,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -29,6 +30,14 @@ class UserProfile(Base):
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
     display_name: Mapped[str] = mapped_column(String(120), nullable=False, default="Local User")
     created_at: Mapped[datetime] = mapped_column(nullable=False, default=utc_now)
+    email: Mapped[str | None] = mapped_column(String(255), unique=True)
+    password_hash: Mapped[str | None] = mapped_column(String(255))
+    role: Mapped[str] = mapped_column(String(20), nullable=False, default="CANDIDATE")
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    session_version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    failed_logins: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    locked_until: Mapped[datetime | None] = mapped_column()
+    last_login_at: Mapped[datetime | None] = mapped_column()
 
 
 class SourceDocument(Base):
@@ -45,6 +54,7 @@ class SourceDocument(Base):
 
 class ParserRun(Base):
     __tablename__ = "parser_runs"
+    __table_args__ = (Index("ix_parser_runs_source", "source_document_id"),)
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
     source_document_id: Mapped[str] = mapped_column(ForeignKey("source_documents.id"), nullable=False)
     parser_version: Mapped[str] = mapped_column(String(40), nullable=False)
@@ -80,7 +90,8 @@ class ExamRevision(Base):
 
 class Question(Base):
     __tablename__ = "questions"
-    __table_args__ = (UniqueConstraint("exam_revision_id", "question_number"),)
+    __table_args__ = (UniqueConstraint("exam_revision_id", "question_number"),
+                      Index("ix_questions_revision", "exam_revision_id"))
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
     exam_revision_id: Mapped[str] = mapped_column(ForeignKey("exam_revisions.id"), nullable=False)
     question_number: Mapped[int] = mapped_column(Integer, nullable=False)
@@ -97,7 +108,8 @@ class Question(Base):
 
 class Option(Base):
     __tablename__ = "question_options"
-    __table_args__ = (UniqueConstraint("question_id", "option_key"),)
+    __table_args__ = (UniqueConstraint("question_id", "option_key"),
+                      Index("ix_options_question", "question_id"))
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
     question_id: Mapped[str] = mapped_column(ForeignKey("questions.id"), nullable=False)
     option_key: Mapped[str] = mapped_column(String(20), nullable=False)
@@ -108,7 +120,8 @@ class Option(Base):
 
 class MatrixRow(Base):
     __tablename__ = "matrix_rows"
-    __table_args__ = (UniqueConstraint("question_id", "row_key"),)
+    __table_args__ = (UniqueConstraint("question_id", "row_key"),
+                      Index("ix_matrix_rows_question", "question_id"))
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
     question_id: Mapped[str] = mapped_column(ForeignKey("questions.id"), nullable=False)
     row_key: Mapped[str] = mapped_column(String(20), nullable=False)
@@ -121,7 +134,7 @@ class MatrixCell(Base):
     __table_args__ = (UniqueConstraint("matrix_row_id", "choice_key"),)
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
     matrix_row_id: Mapped[str] = mapped_column(ForeignKey("matrix_rows.id"), nullable=False)
-    choice_key: Mapped[str] = mapped_column(String(20), nullable=False)
+    choice_key: Mapped[str] = mapped_column(String(255), nullable=False)
     choice_label: Mapped[str] = mapped_column(Text, nullable=False)
     is_correct: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
 
@@ -131,6 +144,12 @@ class Attempt(Base):
     __table_args__ = (
         UniqueConstraint("exam_revision_id", "user_profile_id", "attempt_number"),
         Index("ix_attempts_revision_user_status", "exam_revision_id", "user_profile_id", "status"),
+        # At most one running attempt per user and exam, enforced by the database so that
+        # concurrent requests on different instances cannot start two.
+        Index("uq_attempts_one_active", "exam_id", "user_profile_id", unique=True,
+              sqlite_where=text("status = 'IN_PROGRESS'"),
+              postgresql_where=text("status = 'IN_PROGRESS'")),
+        Index("ix_attempts_status_deadline", "status", "deadline_at"),
     )
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
     exam_id: Mapped[str] = mapped_column(ForeignKey("exams.id"), nullable=False)
@@ -180,3 +199,20 @@ class GraphOutbox(Base):
     created_at: Mapped[datetime] = mapped_column(nullable=False, default=utc_now)
     updated_at: Mapped[datetime] = mapped_column(nullable=False, default=utc_now)
     last_error: Mapped[str | None] = mapped_column(Text)
+
+
+class Job(Base):
+    """Durable background job claimed by worker processes (PDF parsing, OCR)."""
+    __tablename__ = "jobs"
+    __table_args__ = (Index("ix_jobs_status_run_after", "status", "run_after"),)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    kind: Mapped[str] = mapped_column(String(50), nullable=False)
+    payload_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="PENDING")
+    tries: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    run_after: Mapped[datetime] = mapped_column(nullable=False, default=utc_now)
+    locked_by: Mapped[str | None] = mapped_column(String(100))
+    locked_until: Mapped[datetime | None] = mapped_column()
+    last_error: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(nullable=False, default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(nullable=False, default=utc_now)

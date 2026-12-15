@@ -1,0 +1,17 @@
+Copyright (c) 2026 Superimpose Technology Private Limited. All rights reserved.
+
+This software and its documentation ("GMEP - Generic MCQ Examination Platform") are the
+proprietary property of Superimpose Technology Private Limited ("Superimpose").
+
+No part of this software may be copied, modified, distributed, sublicensed, sold, hosted for
+third parties, or reverse engineered without the prior written permission of Superimpose,
+except as expressly agreed in a written licence or services agreement with Superimpose.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING
+BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+NONINFRINGEMENT. IN NO EVENT SHALL SUPERIMPOSE BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY ARISING FROM THE USE OF THE SOFTWARE.
+
+Third-party components (FastAPI, SQLAlchemy, PyMuPDF, PostgreSQL driver, etc.) remain under
+their own licences. Note that PyMuPDF is dual-licensed (AGPL / commercial); obtain an Artifex
+commercial licence before distributing or offering this software as a network service.
