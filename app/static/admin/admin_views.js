@@ -12,11 +12,12 @@ const statusBadge = (s) => {
 /* ---------------- Home: upload + imports ---------------- */
 async function home() {
   view.innerHTML = `
-    <h1>Imports &amp; Exams</h1>
-    <p class="muted">Upload a PDF of questions, review the parsed draft, fix anything flagged, then publish.</p>
+    <div class="page-head"><div><h1>Imports</h1>
+    <p>Upload a PDF of questions, review the parsed draft, fix anything flagged, then publish.</p></div></div>
     <div class="card">
       <h2>1. Upload a PDF</h2>
       <div class="drop" id="drop">
+        <span class="icon">📄</span>
         <p><strong>Drop a PDF here</strong> or <button id="pick">choose a file</button></p>
         <input type="file" id="file" accept="application/pdf" hidden>
         <div id="upstat" class="muted"></div>
@@ -72,14 +73,14 @@ async function renderList() {
   clearTimeout(renderList.t);
   if (list.some((i) => ["RECEIVED", "PROCESSING"].includes(i.status)))
     renderList.t = setTimeout(() => { if ($("#list")) renderList().catch(() => {}); }, 3000);
-  if (!list.length) { $("#list").innerHTML = `<p class="muted">Nothing imported yet.</p>`; return; }
-  $("#list").innerHTML = `<table><thead><tr><th>File</th><th>Pages</th><th>Parse</th><th>Revisions</th></tr></thead><tbody>
+  if (!list.length) { $("#list").innerHTML = `<div class="empty"><div class="icon">🗂️</div><strong>Nothing imported yet</strong><p>Upload your first PDF above.</p></div>`; return; }
+  $("#list").innerHTML = `<div class="table-wrap"><table><thead><tr><th>File</th><th>Pages</th><th>Parse</th><th>Revisions</th></tr></thead><tbody>
     ${list.map((i) => `<tr><td><strong>${esc(i.filename)}</strong><div class="muted">${esc(new Date(i.created_at + "Z").toLocaleString())}</div></td>
       <td>${i.page_count ?? "–"}</td><td>${statusBadge(i.status)}</td>
       <td>${i.revisions.map((r) => `<a class="btn" href="#/rev/${r.revision_id}">Revision ${r.number} ${statusBadge(r.status)}</a>`).join(" ") || "–"}
         <button data-reparse="${i.import_id}" title="Discard the draft and parse the same PDF again">Re-parse</button>
         <button class="danger" data-delete="${i.import_id}" data-name="${esc(i.filename)}" title="Remove this file and everything built from it">Delete</button></td></tr>`).join("")}
-    </tbody></table>`;
+    </tbody></table></div>`;
   $("#list").querySelectorAll("[data-delete]").forEach((b) => (b.onclick = async () => {
     const name = b.dataset.name, id = b.dataset.delete;
     if (!confirm(`Delete "${name}"?\n\nThis removes the uploaded file, its parsed questions and its exams. You can then upload the same file or a different one.`)) return;
@@ -143,7 +144,7 @@ function renderReview() {
 
   view.innerHTML = `
     <p><a href="#/">← All imports</a></p>
-    <div class="row spread"><div><h1>Review &amp; publish</h1>
+    <div class="page-head"><div><h1>Review &amp; publish</h1>
       <span class="muted">${qs.length} questions · ${inc} included · </span>${statusBadge(d.status)}
       ${d.publishable ? '<span class="badge ok">Ready to publish</span>' : '<span class="badge warn">Not ready</span>'}</div>
       ${d.status === "PUBLISHED" ? `<div class="row"><a class="btn primary" href="/exam/" target="_blank" rel="noopener">Open exam portal →</a><button id="newrev">Create new revision to edit</button></div>` : ""}</div>
@@ -306,18 +307,18 @@ function openEditor(id) {
 async function usersView() {
   view.innerHTML = "Loading…";
   const users = await api("/admin/users");
-  view.innerHTML = `<h1>Users</h1><p class="muted">Candidates sign in at <code>/exam/</code>; administrators use this portal.</p>
+  view.innerHTML = `<div class="page-head"><div><h1>Users</h1><p>Candidates sign in at <code>/exam/</code>; administrators use this portal.</p></div></div>
     <div class="card"><h2>Add a user</h2><div class="row">
       <input type="text" id="u-email" placeholder="email"><input type="text" id="u-name" placeholder="display name">
-      <input type="password" id="u-pass" placeholder="initial password (10+ chars)" style="font:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:6px">
-      <select id="u-role"><option>CANDIDATE</option><option>ADMIN</option></select>
+      <input type="password" id="u-pass" placeholder="initial password (10+ chars)">
+      <select id="u-role" style="width:auto"><option>CANDIDATE</option><option>ADMIN</option></select>
       <button class="primary" id="u-add">Create</button></div><p class="errs" id="u-err"></p></div>
-    <div class="card"><table><thead><tr><th>Email</th><th>Name</th><th>Role</th><th>Status</th><th>Last sign-in</th><th></th></tr></thead><tbody>
+    <div class="card"><div class="table-wrap"><table><thead><tr><th>Email</th><th>Name</th><th>Role</th><th>Status</th><th>Last sign-in</th><th></th></tr></thead><tbody>
     ${users.map((u) => `<tr><td>${esc(u.email)}</td><td>${esc(u.display_name)}</td><td>${esc(u.role)}</td>
       <td>${u.is_active ? '<span class="badge ok">Active</span>' : '<span class="badge bad">Disabled</span>'}</td>
       <td>${u.last_login_at ? esc(new Date(u.last_login_at).toLocaleString()) : "–"}</td>
       <td><button data-toggle="${u.id}" data-active="${u.is_active}">${u.is_active ? "Disable" : "Enable"}</button>
-        <button data-reset="${u.id}">Reset password</button></td></tr>`).join("")}</tbody></table></div>`;
+        <button data-reset="${u.id}">Reset password</button></td></tr>`).join("")}</tbody></table></div></div>`;
   $("#u-add").onclick = async () => {
     try {
       await api("/admin/users", json("POST", { email: $("#u-email").value, display_name: $("#u-name").value,
@@ -340,17 +341,17 @@ async function usersView() {
 async function examsAdminView() {
   view.innerHTML = "Loading…";
   const exams = await api("/admin/exams");
-  view.innerHTML = `<h1>Exams</h1>
-    <p class="muted">Each exam has a number and a name. Choose who may take it: everyone, or only the candidates you assign.</p>
-    <div class="card">${exams.length ? `<table><thead><tr><th>Number</th><th>Name</th><th>Status</th><th>Access</th><th>Attempts</th><th></th></tr></thead><tbody>
-    ${exams.map((e) => `<tr><td><strong>${esc(e.exam_number ?? "–")}</strong></td><td>${esc(e.title)}</td>
+  view.innerHTML = `<div class="page-head"><div><h1>Exams &amp; Access</h1>
+    <p>Each exam has a number and a name. Choose who may take it: everyone, or only the candidates you assign.</p></div></div>
+    <div class="card">${exams.length ? `<div class="table-wrap"><table><thead><tr><th>Number</th><th>Name</th><th>Status</th><th>Access</th><th>Attempts</th><th></th></tr></thead><tbody>
+    ${exams.map((e) => `<tr><td>${e.exam_number ? `<span class="badge blue num">${esc(e.exam_number)}</span>` : '<span class="badge warn">No number</span>'}</td><td><strong>${esc(e.title)}</strong></td>
       <td>${e.published_revision ? `<span class="badge ok">Published (rev ${e.published_revision})</span>` : '<span class="badge blue">Draft</span>'}</td>
       <td>${e.access_mode === "ALL" ? '<span class="badge ok">Everyone</span>' : `<span class="badge warn">Assigned: ${e.assigned_count}</span>`}</td>
       <td>${e.attempt_count}</td>
       <td style="white-space:nowrap"><button data-edit="${e.exam_id}">Edit details</button>
         <button class="primary" data-access="${e.exam_id}">Manage access</button>
         ${e.revisions.length ? `<a class="btn" href="#/rev/${e.revisions[e.revisions.length - 1].revision_id}">Open</a>` : ""}</td></tr>`).join("")}
-    </tbody></table>` : '<p class="muted">No exams yet. Upload a PDF on the Imports page.</p>'}</div>`;
+    </tbody></table></div>` : '<div class="empty"><div class="icon">🎓</div><strong>No exams yet</strong><p>Upload a PDF on the Imports page and publish it.</p></div>'}</div>`;
   view.querySelectorAll("[data-edit]").forEach((b) => (b.onclick = async () => {
     const e = exams.find((x) => x.exam_id === b.dataset.edit);
     const num = prompt("Exam number:", e.exam_number ?? ""); if (num === null) return;

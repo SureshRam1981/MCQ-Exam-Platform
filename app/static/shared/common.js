@@ -35,23 +35,23 @@ const json = (method, data) => ({ method, headers: { "Content-Type": "applicatio
 function loginView(portal, cfg, message) {
   window.cleanup?.(); window.cleanup = null;
   $("#userbox").innerHTML = "";
-  view.innerHTML = `<div class="card" style="max-width:420px;margin:48px auto">
-    <h1>${esc(portal.title)}</h1><p class="muted">${esc(portal.blurb)}</p>
+  view.innerHTML = `<div class="auth-wrap"><div class="auth-card"><div class="logo">G</div>
+    <h1>${esc(portal.title)}</h1><p class="sub">${esc(portal.blurb)}</p>
     ${message ? `<p class="errs">${esc(message)}</p>` : ""}
     <form id="lf"><label>Email</label><input type="text" id="lf-email" autocomplete="username" required>
-    <label>Password</label><input type="password" id="lf-pass" autocomplete="current-password" required
-      style="width:100%;font:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:6px">
+    <label>Password</label><input type="password" id="lf-pass" autocomplete="current-password" required>
     <label id="lf-name-l" hidden>Your name</label><input type="text" id="lf-name" hidden autocomplete="name">
     <p class="errs" id="lf-err"></p>
-    <div class="row spread"><button class="primary" id="lf-go" type="submit">Sign in</button>
-      ${cfg.self_registration && portal.allowRegister ? '<button type="button" id="lf-toggle">Create an account</button>' : ""}</div></form>
-    ${portal.otherPortal ? `<p class="muted" style="margin-top:16px">${portal.otherPortal}</p>` : ""}</div>`;
+    <button class="primary" id="lf-go" type="submit">Sign in</button>
+    ${cfg.self_registration && portal.allowRegister ? '<div class="alt"><span class="muted" id="lf-q">New here?</span> <button type="button" class="link" id="lf-toggle">Create an account</button></div>' : ""}</form>
+    ${portal.otherPortal ? `<p class="muted alt">${portal.otherPortal}</p>` : ""}</div></div>`;
   let registering = false;
   const t = $("#lf-toggle");
   if (t) t.onclick = () => { registering = !registering;
     $("#lf-name").hidden = $("#lf-name-l").hidden = !registering;
     $("#lf-go").textContent = registering ? "Register" : "Sign in";
-    t.textContent = registering ? "I already have an account" : "Create an account"; };
+    $("#lf-q").textContent = registering ? "Already registered?" : "New here?";
+    t.textContent = registering ? "Sign in instead" : "Create an account"; };
   $("#lf").onsubmit = async (ev) => {
     ev.preventDefault(); $("#lf-go").disabled = true; $("#lf-err").textContent = "";
     try {
@@ -77,13 +77,20 @@ async function startPortal(portal, route) {
       <p>This portal is for administrators. ${portal.otherPortal || ""}</p></div>`;
     return;
   }
-  $("#userbox").innerHTML = `<span class="muted">${esc(me.display_name)} (${esc(me.role.toLowerCase())})</span>
-    <button id="pw">Change password</button> <button id="lo">Sign out</button>`;
+  const initials = (me.display_name || me.email || "?").trim().split(/\s+/).map((w) => w[0]).slice(0, 2).join("").toUpperCase();
+  $("#userbox").innerHTML = `<span class="who"><span class="avatar">${esc(initials)}</span>
+    <span>${esc(me.display_name)} · ${esc(me.role.toLowerCase())}</span></span>
+    <button id="pw">Password</button> <button id="lo">Sign out</button>`;
   $("#lo").onclick = logout;
   $("#pw").onclick = changePassword;
   window.me = me;
-  window.addEventListener("hashchange", route);
-  route();
+  const mark = () => document.querySelectorAll("#mainnav a[data-r]").forEach((a) => {
+    const h = location.hash || "#/", r = a.dataset.r;
+    const on = r === "home" ? !/^#\/(exams|users)/.test(h) : h.startsWith("#/" + r);
+    on ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current");
+  });
+  window.addEventListener("hashchange", () => { mark(); route(); });
+  mark(); route();
 }
 
 async function logout() {

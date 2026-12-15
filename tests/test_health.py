@@ -5,8 +5,8 @@ def test_root_redirects_to_exam_portal(anon_client):
 
 
 def test_both_portals_are_served(anon_client):
-    assert "GMEP Admin" in anon_client.get("/admin/").text
-    assert "GMEP Exams" in anon_client.get("/exam/").text
+    assert "<small>Admin</small>" in anon_client.get("/admin/").text
+    assert "<small>Exams</small>" in anon_client.get("/exam/").text
     assert anon_client.get("/shared/common.js").status_code == 200
 
 
