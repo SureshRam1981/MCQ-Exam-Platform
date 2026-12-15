@@ -15,10 +15,14 @@ Base `/api/v1`. JSON. Authenticate with `POST /auth/login`; the session cookie i
 | `POST /imports/{id}/reparse`, `DELETE /imports/{id}?force=` | admin | re-queue / remove |
 | `GET /imports/{id}/draft`, `GET /exam-revisions/{id}/draft` | admin | review (includes answers) |
 | `PATCH /draft-questions/{id}` | admin | edit a question |
-| `POST /imports/{id}/publish`, `POST /exam-revisions/{id}/publish` | admin | publish `{title,duration_seconds,max_attempts,confirm_reviewed:true}` |
+| `POST /imports/{id}/publish`, `POST /exam-revisions/{id}/publish` | admin | publish `{exam_number,title,duration_seconds,max_attempts,confirm_reviewed:true}` (`exam_number` required the first time) |
 | `POST /exams/{id}/revisions` | admin | new draft revision |
-| `GET /exams` | user | published exams + my attempt counts |
-| `POST /exams/{id}/attempts` | user | start (201) or resume (200) |
+| `GET /admin/exams` | admin | all exams: number, name, access mode, assigned count |
+| `PATCH /admin/exams/{id}` `{exam_number,title,description}` | admin | rename / renumber (409 `EXAM_NUMBER_TAKEN`) |
+| `GET /admin/exams/{id}/access` | admin | access mode + all candidates with `assigned` flag |
+| `PUT /admin/exams/{id}/access` `{access_mode, user_ids}` | admin | `ASSIGNED`/`ALL`; `user_ids` replaces the assigned list |
+| `GET /exams` | user | exams **this user may take** (with `exam_number`) + attempt counts |
+| `POST /exams/{id}/attempts` | user | start (201) or resume (200); 403 `EXAM_ACCESS_DENIED` without access |
 | `GET /attempts`, `GET /attempts/{id}` | owner | history / active attempt (no answers) |
 | `PUT /attempts/{id}/responses/{qid}` `{selected}` or `{rows}` | owner | autosave |
 | `POST /attempts/{id}/submit`, `GET /attempts/{id}/result` | owner | finish / review with key |

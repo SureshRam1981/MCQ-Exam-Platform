@@ -14,24 +14,28 @@ async function examsView() {
   const [exams, hist] = await Promise.all([api("/exams"), api("/attempts")]);
   view.innerHTML = `<h1>Take an exam</h1>
     <p class="muted">Timed, auto-saved, and scored on submission. Refreshing never resets the timer.</p>
-    ${exams.length ? exams.map((e) => `<div class="card row spread">
-      <div><h2 style="margin:0">${esc(e.title)}</h2>
+    ${exams.length > 4 ? '<input type="text" id="exam-q" placeholder="Search by exam number or name…" style="width:100%;margin-bottom:12px">' : ""}
+    ${exams.length ? exams.map((e) => `<div class="card row spread exam-card" data-q="${esc((e.exam_number ?? "") + " " + e.title).toLowerCase()}">
+      <div><h2 style="margin:0">${e.exam_number ? `<span class="badge blue">${esc(e.exam_number)}</span> ` : ""}${esc(e.title)}</h2>
         <div class="muted">${e.question_count} questions · ${Math.round(e.duration_seconds / 60)} min ·
           attempts used ${e.attempts_used}/${e.max_attempts} · revision ${e.revision_number}</div></div>
       <div>${e.active_attempt_id
         ? `<button class="primary" data-start="${e.exam_id}">Resume attempt</button>`
         : e.attempts_remaining > 0 ? `<button class="primary" data-start="${e.exam_id}">Start exam</button>`
           : `<span class="badge bad">No attempts left</span>`}</div></div>`).join("")
-      : `<div class="card muted">No exams are available yet. Please check back later.</div>`}
+      : `<div class="card muted">No exams have been assigned to you yet. Please contact your administrator.</div>`}
     <div class="card"><h2>Attempt history</h2>${hist.length ? `<table><thead><tr><th>Exam</th><th>Attempt</th>
       <th>Started</th><th>Status</th><th>Score</th><th></th></tr></thead><tbody>${hist.map((h) => `<tr>
-      <td>${esc(h.title)}</td><td>#${h.attempt_number}</td><td>${esc(fmtDate(h.started_at))}</td>
+      <td>${h.exam_number ? `<strong>${esc(h.exam_number)}</strong> ` : ""}${esc(h.title)}</td><td>#${h.attempt_number}</td><td>${esc(fmtDate(h.started_at))}</td>
       <td>${h.status === "IN_PROGRESS" ? '<span class="badge blue">In progress</span>'
         : h.status === "EXPIRED" ? '<span class="badge warn">Auto-submitted</span>' : '<span class="badge ok">Submitted</span>'}</td>
       <td>${h.score_percent == null ? "–" : `<strong>${h.score_percent}%</strong> <span class="muted">(${h.correct_count}/${h.total_questions})</span>`}</td>
       <td>${h.status === "IN_PROGRESS" ? `<a class="btn" href="#/attempt/${h.attempt_id}">Resume</a>`
         : `<a class="btn" href="#/result/${h.attempt_id}">View result</a>`}</td></tr>`).join("")}</tbody></table>`
       : '<p class="muted">No attempts yet.</p>'}</div>`;
+  const q = $("#exam-q");
+  if (q) q.oninput = () => view.querySelectorAll(".exam-card").forEach((c) =>
+    (c.style.display = c.dataset.q.includes(q.value.toLowerCase()) ? "" : "none"));
   view.querySelectorAll("[data-start]").forEach((b) => (b.onclick = async () => {
     b.disabled = true;
     try { const r = await api(`/exams/${b.dataset.start}/attempts`, { method: "POST" });
@@ -62,7 +66,7 @@ async function attemptView(id) {
 
   view.innerHTML = `
     <div class="card row spread" style="position:sticky;top:60px;z-index:4">
-      <div><strong>${esc(st.title)}</strong> <span class="muted">· attempt #${st.attempt_number}</span></div>
+      <div><strong>${st.exam_number ? esc(st.exam_number) + " · " : ""}${esc(st.title)}</strong> <span class="muted">· attempt #${st.attempt_number}</span></div>
       <div class="row"><span id="savest" class="muted"></span>
         <span id="timer" class="badge blue" style="font-size:15px">--:--</span>
         <button class="primary" id="submit">Submit exam</button></div></div>
@@ -219,7 +223,7 @@ async function resultView(id) {
     const shown = r.review.filter((q) => filter === "all" || (filter === "wrong" && q.answered && !q.is_correct) ||
       (filter === "unanswered" && !q.answered) || (filter === "right" && q.is_correct));
     view.innerHTML = `<p><a href="#/">← Exams &amp; history</a></p>
-      <h1>${esc(r.title)} — attempt #${r.attempt_number}</h1>
+      <h1>${r.exam_number ? esc(r.exam_number) + " · " : ""}${esc(r.title)} — attempt #${r.attempt_number}</h1>
       ${r.auto_submitted ? '<div class="card warns">Time expired; the exam was submitted automatically with the answers saved so far.</div>' : ""}
       <div class="row">${[["Score", r.score_percent + "%", r.score_percent >= 70 ? "ok" : "warn"], ["Correct", r.correct_count, "ok"],
         ["Incorrect", r.incorrect_count, "bad"], ["Unanswered", r.unanswered_count, ""], ["Time taken", fmtDur(r.duration_seconds), ""]]

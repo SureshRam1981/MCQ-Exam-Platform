@@ -6,6 +6,7 @@ async function route() {
   const m = h.match(/^#\/rev\/(.+)$/);
   try {
     if (m) await reviewView(m[1]);
+    else if (h.startsWith("#/exams")) await examsAdminView();
     else if (h.startsWith("#/users")) await usersView();
     else await home();
   } catch (e) { view.innerHTML = `<div class="card errs">${esc(e.message)}</div>`; }

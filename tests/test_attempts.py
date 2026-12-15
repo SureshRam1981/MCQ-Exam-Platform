@@ -32,7 +32,7 @@ def exam(client, tmp_path, monkeypatch):
             {"label": "S2", "choices": ["Yes", "No"], "correct": "No"}]})
     assert r.status_code == 200
     pub = client.post(f"{API}/imports/{iid}/publish", json={
-        "title": "T", "duration_seconds": 600, "max_attempts": 2, "confirm_reviewed": True}).json()
+        "title": "T", "exam_number": "EX-1", "duration_seconds": 600, "max_attempts": 2, "confirm_reviewed": True}).json()
     return pub["exam_id"]
 
 

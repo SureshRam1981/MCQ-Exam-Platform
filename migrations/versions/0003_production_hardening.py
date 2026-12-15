@@ -9,19 +9,22 @@ depends_on = None
 
 
 def upgrade() -> None:
-    with op.batch_alter_table("user_profiles") as batch:
-        batch.add_column(sa.Column("email", sa.String(255), nullable=True))
-        batch.add_column(sa.Column("password_hash", sa.String(255), nullable=True))
-        batch.add_column(sa.Column("role", sa.String(20), nullable=False, server_default="CANDIDATE"))
-        batch.add_column(sa.Column("is_active", sa.Boolean(), nullable=False,
-                                   server_default=sa.true()))
-        batch.add_column(sa.Column("session_version", sa.Integer(), nullable=False,
-                                   server_default="1"))
-        batch.add_column(sa.Column("failed_logins", sa.Integer(), nullable=False,
-                                   server_default="0"))
-        batch.add_column(sa.Column("locked_until", sa.DateTime(timezone=True), nullable=True))
-        batch.add_column(sa.Column("last_login_at", sa.DateTime(timezone=True), nullable=True))
-        batch.create_unique_constraint("uq_user_profiles_email", ["email"])
+    # Plain ADD COLUMN (not batch): SQLite's table rebuild fails when rows reference the table.
+    op.add_column("user_profiles", sa.Column("email", sa.String(255), nullable=True))
+    op.add_column("user_profiles", sa.Column("password_hash", sa.String(255), nullable=True))
+    op.add_column("user_profiles", sa.Column("role", sa.String(20), nullable=False,
+                                             server_default="CANDIDATE"))
+    op.add_column("user_profiles", sa.Column("is_active", sa.Boolean(), nullable=False,
+                                             server_default=sa.true()))
+    op.add_column("user_profiles", sa.Column("session_version", sa.Integer(), nullable=False,
+                                             server_default="1"))
+    op.add_column("user_profiles", sa.Column("failed_logins", sa.Integer(), nullable=False,
+                                             server_default="0"))
+    op.add_column("user_profiles", sa.Column("locked_until", sa.DateTime(timezone=True),
+                                             nullable=True))
+    op.add_column("user_profiles", sa.Column("last_login_at", sa.DateTime(timezone=True),
+                                             nullable=True))
+    op.create_index("uq_user_profiles_email", "user_profiles", ["email"], unique=True)
 
     # Matrix choices are free text from the PDF and can exceed 20 characters (found on PostgreSQL).
     with op.batch_alter_table("matrix_cells") as batch:
@@ -70,8 +73,7 @@ def downgrade() -> None:
     op.drop_index("uq_attempts_one_active", "attempts")
     op.drop_index("ix_jobs_status_run_after", "jobs")
     op.drop_table("jobs")
-    with op.batch_alter_table("user_profiles") as batch:
-        batch.drop_constraint("uq_user_profiles_email", type_="unique")
-        for col in ("last_login_at", "locked_until", "failed_logins", "session_version",
-                    "is_active", "role", "password_hash", "email"):
-            batch.drop_column(col)
+    op.drop_index("uq_user_profiles_email", "user_profiles")
+    for col in ("last_login_at", "locked_until", "failed_logins", "session_version",
+                "is_active", "role", "password_hash", "email"):
+        op.drop_column("user_profiles", col)

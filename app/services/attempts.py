@@ -24,6 +24,7 @@ from app.models.entities import (
     UserProfile,
     utc_now,
 )
+from app.services import exams as exams_svc
 from app.services.drafts import image_urls
 
 IN_PROGRESS, SUBMITTED, EXPIRED = "IN_PROGRESS", "SUBMITTED", "EXPIRED"
@@ -88,12 +89,15 @@ def catalogue(db: Session, user: UserProfile) -> list[dict]:
     for rev in db.scalars(select(ExamRevision).where(ExamRevision.status == "PUBLISHED")
                           .order_by(ExamRevision.published_at.desc())):
         exam = db.get(Exam, rev.exam_id)
+        if not exams_svc.can_take(db, user, exam):
+            continue
         attempts = list(db.scalars(select(Attempt).where(
             Attempt.exam_id == exam.id, Attempt.user_profile_id == user.id)))
         active = next((enforce_deadline(db, a) for a in attempts if a.status == IN_PROGRESS), None)
         used = len(attempts)
         out.append({
-            "exam_id": exam.id, "title": exam.title, "revision_id": rev.id,
+            "exam_id": exam.id, "exam_number": exam.exam_number, "title": exam.title,
+            "revision_id": rev.id,
             "revision_number": rev.revision_number,
             "question_count": len(_included(db, rev.id)),
             "duration_seconds": rev.duration_seconds, "max_attempts": rev.max_attempts,
@@ -110,6 +114,7 @@ def start_or_resume(db: Session, exam_id: str, user: UserProfile) -> tuple[Attem
     the loser's INSERT fails and it resumes the winner's attempt.
     """
     rev = published_revision(db, exam_id)
+    exams_svc.require_access(db, user, db.get(Exam, exam_id))
     attempts = list(db.scalars(select(Attempt).where(
         Attempt.exam_id == exam_id, Attempt.user_profile_id == user.id)))
     for a in attempts:
@@ -179,7 +184,8 @@ def attempt_state(db: Session, a: Attempt) -> dict:
         item["response"] = json.loads(r.response_json) if r and r.is_answered else None
         questions.append(item)
     return {
-        "attempt_id": a.id, "exam_id": a.exam_id, "title": exam.title,
+        "attempt_id": a.id, "exam_id": a.exam_id, "exam_number": exam.exam_number,
+        "title": exam.title,
         "attempt_number": a.attempt_number, "status": a.status,
         "started_at": iso(a.started_at), "deadline_at": iso(a.deadline_at),
         "submitted_at": iso(a.submitted_at), "server_time": iso(utc_now()),
@@ -313,7 +319,8 @@ def result_view(db: Session, a: Attempt) -> dict:
         review.append(item)
     exam = db.get(Exam, a.exam_id)
     return {
-        "attempt_id": a.id, "exam_id": a.exam_id, "title": exam.title,
+        "attempt_id": a.id, "exam_id": a.exam_id, "exam_number": exam.exam_number,
+        "title": exam.title,
         "attempt_number": a.attempt_number, "status": a.status,
         "submitted_at": iso(a.submitted_at), "auto_submitted": a.status == EXPIRED,
         "total_questions": res.total_questions, "correct_count": res.correct_count,
@@ -333,6 +340,7 @@ def history(db: Session, user: UserProfile, exam_id: str | None = None) -> list[
         res = db.scalar(select(Result).where(Result.attempt_id == a.id))
         out.append({
             "attempt_id": a.id, "exam_id": a.exam_id, "title": db.get(Exam, a.exam_id).title,
+            "exam_number": db.get(Exam, a.exam_id).exam_number,
             "attempt_number": a.attempt_number, "status": a.status,
             "started_at": iso(a.started_at), "submitted_at": iso(a.submitted_at),
             "score_percent": res.score_percent if res else None,

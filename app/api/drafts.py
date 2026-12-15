@@ -35,6 +35,7 @@ class QuestionPatch(BaseModel):
 
 class PublishRequest(BaseModel):
     title: str = Field(min_length=1, max_length=255)
+    exam_number: str | None = Field(default=None, max_length=50)
     duration_seconds: int = Field(gt=0, le=24 * 3600)
     max_attempts: int = Field(default=10, ge=1, le=10)
     confirm_reviewed: bool = False
@@ -74,7 +75,8 @@ def publish(revision_id: str, body: PublishRequest, db: Session = Depends(get_db
         raise ApiError(409, "REVIEW_NOT_CONFIRMED",
                        "Set confirm_reviewed=true after reviewing the draft; parser output is "
                        "never published automatically.")
-    rev = drafts.publish_revision(db, rev, body.title, body.duration_seconds, body.max_attempts)
+    rev = drafts.publish_revision(db, rev, body.title, body.duration_seconds, body.max_attempts,
+                                 body.exam_number)
     return {"exam_id": rev.exam_id, "revision_id": rev.id, "revision_number": rev.revision_number,
             "status": rev.status, "content_hash": rev.content_hash}
 

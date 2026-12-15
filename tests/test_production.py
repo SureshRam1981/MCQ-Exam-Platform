@@ -35,7 +35,7 @@ def _publish(admin):
     iid = admin.post(f"{API}/imports", files={"file": ("e.pdf", _pdf(), "application/pdf")}
                      ).json()["import_id"]
     r = admin.post(f"{API}/imports/{iid}/publish", json={
-        "title": "T", "duration_seconds": 600, "max_attempts": 3, "confirm_reviewed": True})
+        "title": "T", "exam_number": "EX-1", "duration_seconds": 600, "max_attempts": 3, "confirm_reviewed": True})
     assert r.status_code == 200, r.text
     return r.json()["exam_id"]
 
@@ -76,6 +76,7 @@ def test_candidate_cannot_use_admin_api(make_client, client):
 
 def test_attempts_are_private_to_their_owner(client, make_client, uploads):
     exam_id = _publish(client)
+    client.put(f"{API}/admin/exams/{exam_id}/access", json={"access_mode": "ALL"})
     alice = make_client("alice@example.com", "alice-password-1")
     bob = make_client("bob@example.com", "bob-password-1")
     aid = alice.post(f"{API}/exams/{exam_id}/attempts").json()["attempt_id"]

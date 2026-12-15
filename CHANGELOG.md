@@ -1,6 +1,12 @@
 # Changelog
 Copyright © 2026 Superimpose Technology Private Limited.
 
+## 0.3.0 – Multiple exams with numbers and access control
+- Every exam has a unique **exam number** (e.g. `AZ-104`, stored upper-case) and a name; the number is required when an exam is first published and is kept across revisions.
+- **Per-candidate access**: an exam is either `ASSIGNED` (only chosen candidates; the default for new exams) or `ALL`. Candidates see and start only exams they may take; administrators may take any exam. Revoking access hides the exam and blocks new/resumed attempts but keeps past results visible.
+- Admin portal: new **Exams & Access** page (edit name/number, assign candidates with search and bulk select); publish form has an exam-number field. Exam portal: exam number badges and search.
+- Migration `0004_exam_access`. Existing exams become `ALL` so no one loses access; give them a number via *Edit details*. Migrations 0003/0004 no longer rebuild tables on SQLite (fixes failures on databases that already contain data); covered by a regression test.
+
 ## 0.2.0 – Production readiness
 - **Multi-instance**: PostgreSQL support, Alembic-only schema, bounded connection pools, no in-process state.
 - **Two portals**: `/admin/` (upload, review, publish, users) and `/exam/` (take tests).

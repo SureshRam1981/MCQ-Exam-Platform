@@ -4,7 +4,7 @@ import pytest
 from app.core.config import get_settings
 
 API = "/api/v1"
-PUBLISH = {"title": "My Exam", "duration_seconds": 3600, "max_attempts": 10,
+PUBLISH = {"title": "My Exam", "exam_number": "EX-1", "duration_seconds": 3600, "max_attempts": 10,
            "confirm_reviewed": True}
 
 

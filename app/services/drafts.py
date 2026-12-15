@@ -6,6 +6,7 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from app.core.errors import ApiError
+from app.services import exams as exams_svc
 from app.models.entities import (
     Exam,
     ExamRevision,
@@ -200,13 +201,19 @@ def content_hash(db: Session, rev: ExamRevision) -> str:
 
 
 def publish_revision(db: Session, rev: ExamRevision, title: str, duration_seconds: int,
-                     max_attempts: int) -> ExamRevision:
+                     max_attempts: int, exam_number: str | None = None) -> ExamRevision:
     if rev.status != "DRAFT":
         raise ApiError(409, "ALREADY_PUBLISHED", "This revision is not a draft.")
     problems = validate_revision(db, rev, duration=duration_seconds)
     if problems["revision"] or problems["questions"]:
         raise ApiError(409, "PUBLICATION_BLOCKED", "Draft has validation errors.", problems)
     exam = db.get(Exam, rev.exam_id)
+    if exam_number or not exam.exam_number:
+        if not exam_number:
+            raise ApiError(422, "EXAM_NUMBER_REQUIRED", "Give the exam a number (for example AZ-104).")
+        number = exams_svc.normalise_number(exam_number)
+        exams_svc.ensure_number_free(db, number, exam.id)
+        exam.exam_number = number
     exam.title = title
     rev.duration_seconds = duration_seconds
     rev.max_attempts = max_attempts

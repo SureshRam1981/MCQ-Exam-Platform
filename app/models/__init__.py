@@ -1,6 +1,7 @@
 from app.models.entities import (
     Attempt,
     Exam,
+    ExamAccess,
     ExamRevision,
     GraphOutbox,
     Job,
@@ -16,7 +17,7 @@ from app.models.entities import (
 )
 
 __all__ = [
-    "Attempt", "Exam", "ExamRevision", "GraphOutbox", "Job", "MatrixCell", "MatrixRow",
+    "Attempt", "Exam", "ExamAccess", "ExamRevision", "GraphOutbox", "Job", "MatrixCell", "MatrixRow",
     "Option", "ParserRun", "Question", "Response", "Result", "SourceDocument",
     "UserProfile",
 ]

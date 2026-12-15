@@ -178,7 +178,8 @@ function publishCard(d) {
   const title = (state.title ?? "").trim() || "My Exam";
   return `<div class="card"><h2>Publish</h2>
     <div class="row">
-      <div style="flex:2;min-width:220px"><label>Exam title</label><input type="text" id="p-title" value="${esc(title)}"></div>
+      <div style="width:170px"><label>Exam number</label><input type="text" id="p-num" value="${esc(state.num ?? d.exam_number ?? "")}" placeholder="e.g. AZ-104"></div>
+      <div style="flex:2;min-width:220px"><label>Exam name</label><input type="text" id="p-title" value="${esc(title)}"></div>
       <div style="width:150px"><label>Duration (minutes)</label><input type="number" id="p-dur" min="1" max="1440" value="${state.dur ?? 120}"></div>
       <div style="width:150px"><label>Max attempts</label><input type="number" id="p-att" min="1" max="10" value="10"></div>
     </div>
@@ -196,9 +197,9 @@ async function toggleInclude(id) {
 }
 
 async function publish() {
-  const body = { title: $("#p-title").value.trim(), duration_seconds: Math.round(Number($("#p-dur").value) * 60),
+  const body = { exam_number: $("#p-num").value.trim() || null, title: $("#p-title").value.trim(), duration_seconds: Math.round(Number($("#p-dur").value) * 60),
     max_attempts: Number($("#p-att").value), confirm_reviewed: $("#p-ok").checked };
-  state.title = body.title; state.dur = Number($("#p-dur").value);
+  state.title = body.title; state.num = body.exam_number; state.dur = Number($("#p-dur").value);
   try {
     await api(`/exam-revisions/${state.rev}/publish`, json("POST", body));
     toast("Published!"); await refresh();
@@ -333,4 +334,67 @@ async function usersView() {
     try { await api(`/admin/users/${b.dataset.reset}`, json("PATCH", { password: pw })); toast("Password reset."); }
     catch (e) { toast(e.message, true); }
   }));
+}
+
+/* ---------------- Exams: name, number, access ---------------- */
+async function examsAdminView() {
+  view.innerHTML = "Loading…";
+  const exams = await api("/admin/exams");
+  view.innerHTML = `<h1>Exams</h1>
+    <p class="muted">Each exam has a number and a name. Choose who may take it: everyone, or only the candidates you assign.</p>
+    <div class="card">${exams.length ? `<table><thead><tr><th>Number</th><th>Name</th><th>Status</th><th>Access</th><th>Attempts</th><th></th></tr></thead><tbody>
+    ${exams.map((e) => `<tr><td><strong>${esc(e.exam_number ?? "–")}</strong></td><td>${esc(e.title)}</td>
+      <td>${e.published_revision ? `<span class="badge ok">Published (rev ${e.published_revision})</span>` : '<span class="badge blue">Draft</span>'}</td>
+      <td>${e.access_mode === "ALL" ? '<span class="badge ok">Everyone</span>' : `<span class="badge warn">Assigned: ${e.assigned_count}</span>`}</td>
+      <td>${e.attempt_count}</td>
+      <td style="white-space:nowrap"><button data-edit="${e.exam_id}">Edit details</button>
+        <button class="primary" data-access="${e.exam_id}">Manage access</button>
+        ${e.revisions.length ? `<a class="btn" href="#/rev/${e.revisions[e.revisions.length - 1].revision_id}">Open</a>` : ""}</td></tr>`).join("")}
+    </tbody></table>` : '<p class="muted">No exams yet. Upload a PDF on the Imports page.</p>'}</div>`;
+  view.querySelectorAll("[data-edit]").forEach((b) => (b.onclick = async () => {
+    const e = exams.find((x) => x.exam_id === b.dataset.edit);
+    const num = prompt("Exam number:", e.exam_number ?? ""); if (num === null) return;
+    const name = prompt("Exam name:", e.title); if (name === null) return;
+    try { await api(`/admin/exams/${e.exam_id}`, json("PATCH", { exam_number: num || undefined, title: name }));
+      toast("Saved."); await examsAdminView(); } catch (er) { toast(er.message, true); }
+  }));
+  view.querySelectorAll("[data-access]").forEach((b) => (b.onclick = () => accessDialog(b.dataset.access)));
+}
+
+async function accessDialog(examId) {
+  const a = await api(`/admin/exams/${examId}/access`);
+  const chosen = new Set(a.candidates.filter((c) => c.assigned).map((c) => c.id));
+  editor.innerHTML = `<h2>${esc(a.exam_number ?? "")} ${esc(a.title)}</h2>
+    <label><input type="radio" name="mode" value="ALL" ${a.access_mode === "ALL" ? "checked" : ""}> Everyone with an account can take this exam</label>
+    <label><input type="radio" name="mode" value="ASSIGNED" ${a.access_mode === "ASSIGNED" ? "checked" : ""}> Only the candidates selected below</label>
+    <div id="acl" ${a.access_mode === "ALL" ? 'style="opacity:.5"' : ""}>
+      <input type="text" id="acl-q" placeholder="Search candidates…" style="width:100%;margin:8px 0">
+      <div class="row"><button id="acl-all">Select shown</button><button id="acl-none">Clear shown</button>
+        <span class="muted" id="acl-n"></span></div>
+      <div id="acl-list" style="max-height:300px;overflow:auto;margin-top:8px"></div></div>
+    <p class="errs" id="acl-err"></p>
+    <div class="row spread"><button id="acl-cancel">Cancel</button><button class="primary" id="acl-save">Save access</button></div>`;
+  const list = $("#acl-list", editor);
+  const shown = () => a.candidates.filter((c) => (c.email + " " + c.display_name).toLowerCase().includes($("#acl-q", editor).value.toLowerCase()));
+  const paint = () => {
+    list.innerHTML = shown().map((c) => `<label style="font-weight:400;display:block"><input type="checkbox" data-u="${c.id}" ${chosen.has(c.id) ? "checked" : ""}>
+      ${esc(c.display_name)} <span class="muted">${esc(c.email)}</span></label>`).join("") || '<p class="muted">No candidates found. Create them under Users.</p>';
+    list.querySelectorAll("[data-u]").forEach((i) => (i.onchange = () => { i.checked ? chosen.add(i.dataset.u) : chosen.delete(i.dataset.u); count(); }));
+    count();
+  };
+  const count = () => ($("#acl-n", editor).textContent = `${chosen.size} selected`);
+  $("#acl-q", editor).oninput = paint;
+  $("#acl-all", editor).onclick = () => { shown().forEach((c) => chosen.add(c.id)); paint(); };
+  $("#acl-none", editor).onclick = () => { shown().forEach((c) => chosen.delete(c.id)); paint(); };
+  editor.querySelectorAll("[name=mode]").forEach((r) => (r.onchange = () =>
+    ($("#acl", editor).style.opacity = r.value === "ALL" ? ".5" : "1")));
+  $("#acl-cancel", editor).onclick = () => editor.close();
+  $("#acl-save", editor).onclick = async () => {
+    try {
+      await api(`/admin/exams/${examId}/access`, json("PUT", {
+        access_mode: editor.querySelector("[name=mode]:checked").value, user_ids: [...chosen] }));
+      editor.close(); toast("Access saved."); if (location.hash.startsWith("#/exams")) await examsAdminView();
+    } catch (e) { $("#acl-err").textContent = e.message; }
+  };
+  paint(); editor.showModal();
 }

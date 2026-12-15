@@ -32,6 +32,9 @@ No request depends on memory of a previous request or on which instance served i
 - `app/worker.py` – job loop + expiry sweeper. `app/cli.py` – create users from the shell.
 - `app/static/{shared,admin,exam}` – the two portals and their common code.
 
+## Exams and access
+`exams` carry `exam_number` (unique) and `access_mode`; `exam_access(exam_id, user_profile_id)` lists assigned candidates. `services/exams.can_take` is checked when listing the catalogue and when starting/resuming an attempt; ownership of attempts (not access) governs viewing past results.
+
 ## Roles
 `ADMIN` may use every endpoint. `CANDIDATE` may use only `/auth/*`, `/exams`, `/attempts*`, and images of non-draft exams. The answer key is never sent during an attempt; it appears only in the post-submission result.
 

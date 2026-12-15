@@ -11,6 +11,7 @@ from app.api.assets import router as assets_router
 from app.api.attempts import router as attempts_router
 from app.api.auth import router as auth_router
 from app.api.drafts import router as drafts_router
+from app.api.exams_admin import router as exams_admin_router
 from app.api.health import router as health_router
 from app.api.imports import router as imports_router
 from app.api.users import router as users_router
@@ -58,7 +59,7 @@ async def unhandled(_: Request, __: Exception) -> JSONResponse:
 
 
 app.include_router(health_router)
-for r in (auth_router, users_router, imports_router, drafts_router, attempts_router, assets_router):
+for r in (auth_router, users_router, exams_admin_router, imports_router, drafts_router, attempts_router, assets_router):
     app.include_router(r, prefix="/api/v1")
 
 STATIC = Path(__file__).parent / "static"

@@ -140,7 +140,7 @@ def test_reparse_replaces_draft_and_keeps_published(client, tmp_path, monkeypatc
     assert [r["status"] for r in revs] == ["DRAFT"]
 
     pub = client.post(f"{API}/imports/{iid}/publish", json={
-        "title": "T", "duration_seconds": 60, "confirm_reviewed": True}).json()
+        "title": "T", "exam_number": "EX-1", "duration_seconds": 60, "confirm_reviewed": True}).json()
     # Re-parsing after publishing keeps the published exam and creates a new draft beside it.
     assert client.post(f"{API}/imports/{iid}/reparse").status_code == 200
     revs = client.get(f"{API}/imports").json()[0]["revisions"]
@@ -186,7 +186,7 @@ def test_delete_import_with_attempts_needs_force(client, tmp_path, monkeypatch):
     iid = client.post(f"{API}/imports", files={"file": ("a.pdf", _simple_pdf(), "application/pdf")}
                       ).json()["import_id"]
     pub = client.post(f"{API}/imports/{iid}/publish", json={
-        "title": "T", "duration_seconds": 60, "confirm_reviewed": True}).json()
+        "title": "T", "exam_number": "EX-1", "duration_seconds": 60, "confirm_reviewed": True}).json()
     aid = client.post(f"{API}/exams/{pub['exam_id']}/attempts").json()["attempt_id"]
     client.post(f"{API}/attempts/{aid}/submit")
 
@@ -297,7 +297,7 @@ def test_fallback_hotspot_is_included_published_and_scored(client, tmp_path, mon
     assert [r["label"] for r in q["matrix_rows"]][0] == "Item 1 (see image)"
 
     pub = client.post(f"{API}/imports/{iid}/publish", json={
-        "title": "H", "duration_seconds": 600, "confirm_reviewed": True})
+        "title": "H", "exam_number": "EX-1", "duration_seconds": 600, "confirm_reviewed": True})
     assert pub.status_code == 200
     aid = client.post(f"{API}/exams/{pub.json()['exam_id']}/attempts").json()["attempt_id"]
     state = client.get(f"{API}/attempts/{aid}").json()

@@ -27,10 +27,11 @@ def utc_now() -> datetime:
 
 class UserProfile(Base):
     __tablename__ = "user_profiles"
+    __table_args__ = (Index("uq_user_profiles_email", "email", unique=True),)
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
     display_name: Mapped[str] = mapped_column(String(120), nullable=False, default="Local User")
     created_at: Mapped[datetime] = mapped_column(nullable=False, default=utc_now)
-    email: Mapped[str | None] = mapped_column(String(255), unique=True)
+    email: Mapped[str | None] = mapped_column(String(255))
     password_hash: Mapped[str | None] = mapped_column(String(255))
     role: Mapped[str] = mapped_column(String(20), nullable=False, default="CANDIDATE")
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
@@ -67,11 +68,26 @@ class ParserRun(Base):
 
 class Exam(Base):
     __tablename__ = "exams"
+    __table_args__ = (Index("uq_exams_exam_number", "exam_number", unique=True),)
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
     title: Mapped[str] = mapped_column(String(255), nullable=False)
     description: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(nullable=False, default=utc_now)
     archived_at: Mapped[datetime | None] = mapped_column()
+    exam_number: Mapped[str | None] = mapped_column(String(50))  # e.g. "AZ-104"
+    access_mode: Mapped[str] = mapped_column(String(20), nullable=False, default="ASSIGNED")
+
+
+class ExamAccess(Base):
+    """A candidate who may take an exam whose access_mode is ASSIGNED."""
+    __tablename__ = "exam_access"
+    __table_args__ = (UniqueConstraint("exam_id", "user_profile_id"),
+                      Index("ix_exam_access_user", "user_profile_id"))
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    exam_id: Mapped[str] = mapped_column(ForeignKey("exams.id"), nullable=False)
+    user_profile_id: Mapped[str] = mapped_column(ForeignKey("user_profiles.id"), nullable=False)
+    granted_by: Mapped[str | None] = mapped_column(ForeignKey("user_profiles.id"))
+    granted_at: Mapped[datetime] = mapped_column(nullable=False, default=utc_now)
 
 
 class ExamRevision(Base):
